@@ -56,8 +56,10 @@ namespace CsvEditorApp.Domain.Interfaces
         /// <param name="fileName">The name to assign to the imported dataset. Cannot be null or empty.</param>
         /// <param name="csvContent">A stream containing the CSV data to import. The stream must be readable and positioned at the beginning of
         /// the CSV content.</param>
+        /// <param name="progress">An optional progress reporter that receives progress updates as a double between 0.0 and 1.0.</param>
+        /// <param name="ct">An optional cancellation token to cancel the import operation.</param>
         /// <returns>A task that represents the asynchronous operation. The task result contains the unique identifier of the
         /// imported dataset as a string.</returns>
-        Task<string> ImportDatasetAsync(string fileName, Stream csvContent);
+        Task<string> ImportDatasetAsync(string fileName, Stream csvContent, IProgress<double>? progress = null, CancellationToken ct = default);
     }
 }

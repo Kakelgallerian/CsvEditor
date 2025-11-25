@@ -33,9 +33,33 @@ namespace CsvEditorApp.Domain.Interfaces
         Task<IEnumerable<string>> GetDistinctDatasetIdsAsync();
 
         /// <summary>
-        /// Imports CSV content into the local database as a new dataset and returns the generated dataset ID.
-        /// The CSV stream will be parsed into LocalRecord rows. The implementer should treat this as a transactional operation.
+        /// Imports a dataset from the specified CSV stream asynchronously and returns the unique identifier of the
+        /// imported dataset.
         /// </summary>
-        Task<string> ImportDatasetAsync(string fileName, Stream csvContent);
+        /// <remarks>The import operation runs asynchronously and may take significant time for large
+        /// datasets. The method does not validate the CSV format; invalid data may result in import failure. The
+        /// returned identifier can be used to reference the imported dataset in subsequent operations.</remarks>
+        /// <param name="fileName">The name of the dataset file to associate with the imported data. Cannot be null or empty.</param>
+        /// <param name="csvContent">A stream containing the CSV data to import. The stream must be readable and positioned at the start of the
+        /// CSV content.</param>
+        /// <param name="progress">An optional progress reporter that receives updates on the import operation's completion percentage, ranging
+        /// from 0.0 to 100.0.</param>
+        /// <param name="ct">A cancellation token that can be used to cancel the import operation.</param>
+        /// <returns>A task that represents the asynchronous operation. The task result contains the unique identifier of the
+        /// imported dataset as a string.</returns>
+        Task<string> ImportDatasetAsync(string fileName, Stream csvContent, IProgress<double>? progress = null, CancellationToken ct = default);
+
+        /// <summary>
+        /// Asynchronously inserts a collection of local records into the data store in bulk.
+        /// </summary>
+        /// <remarks>This method performs the insert operation in bulk, which may improve performance
+        /// compared to inserting records individually. The operation is performed asynchronously and can be cancelled
+        /// using the provided cancellation token.</remarks>
+        /// <param name="records">The collection of <see cref="LocalRecord"/> instances to insert. Cannot be null.</param>
+        /// <param name="progress">An optional progress reporter that receives the completion percentage of the bulk insert operation. If null,
+        /// progress is not reported.</param>
+        /// <param name="ct">A cancellation token that can be used to cancel the bulk insert operation.</param>
+        /// <returns>A task that represents the asynchronous bulk insert operation.</returns>
+        Task BulkInsertRecordsAsync(IEnumerable<LocalRecord> records, IProgress<double>? progress = null, CancellationToken ct = default);
     }
 }

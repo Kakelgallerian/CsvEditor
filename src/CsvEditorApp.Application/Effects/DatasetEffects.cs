@@ -1,9 +1,12 @@
 namespace CsvEditorApp.Application.Effects
 {
+    using CsvEditorApp.Application.Features.DatasetFeature;
     using CsvEditorApp.Domain.Interfaces;
-    using Features.DatasetFeature; // Use relative namespace for convenience
     using Fluxor;
     using Microsoft.Extensions.Logging;
+    using System;
+    using System.Linq;
+    using System.Threading.Tasks;
 
     public class DatasetEffects
     {
@@ -39,13 +42,11 @@ namespace CsvEditorApp.Application.Effects
             try
             {
                 var dataset = await _repository.GetDatasetAsync(action.DatasetId);
-
                 if (dataset == null)
                 {
                     dispatcher.Dispatch(new DatasetErrorAction($"Dataset ID '{action.DatasetId}' not found."));
                     return;
                 }
-
                 dispatcher.Dispatch(new LoadDatasetSuccessAction(dataset));
             }
             catch (Exception ex)
@@ -55,8 +56,6 @@ namespace CsvEditorApp.Application.Effects
             }
         }
 
-        // Replace synchronous direct mutation with repository-driven immutable update.
-        // The repository will return a new Dataset instance reflecting the update.
         [EffectMethod]
         public async Task HandleUpdateRecordContentAction(UpdateRecordContentAction action, IDispatcher dispatcher)
         {
@@ -68,15 +67,12 @@ namespace CsvEditorApp.Application.Effects
                     dispatcher.Dispatch(new DatasetErrorAction("Cannot update record: No active dataset."));
                     return;
                 }
-
                 var updatedDataset = await _repository.UpdateRecordAndReturnNewDatasetAsync(datasetId, action.RecordId, action.NewJsonData);
-
                 if (updatedDataset == null)
                 {
                     dispatcher.Dispatch(new DatasetErrorAction("Failed to update record: updated dataset not returned by repository."));
                     return;
                 }
-
                 dispatcher.Dispatch(new DatasetUpdatedAction(updatedDataset));
             }
             catch (Exception ex)
@@ -86,31 +82,6 @@ namespace CsvEditorApp.Application.Effects
             }
         }
 
-        // Handle upload: call repository.ImportDatasetAsync with a stream created from the bytes.
-        [EffectMethod]
-        public async Task HandleUploadDatasetAction(UploadDatasetAction action, IDispatcher dispatcher)
-        {
-            try
-            {
-                dispatcher.Dispatch(new UploadDatasetStartedAction());
-
-                using var ms = new MemoryStream(action.FileBytes);
-
-                var newDatasetId = await _repository.ImportDatasetAsync(action.FileName, ms);
-
-                dispatcher.Dispatch(new UploadDatasetSuccessAction("Upload complete."));
-
-                // Refresh dataset list
-                dispatcher.Dispatch(new LoadAvailableDatasetsAction());
-
-                // Auto-load the new dataset
-                dispatcher.Dispatch(new LoadDatasetAction(newDatasetId));
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Upload failed.");
-                dispatcher.Dispatch(new UploadDatasetFailedAction(ex.Message));
-            }
-        }
+        // Note: upload handling moved to ImportEffects (separation of concerns)
     }
 }

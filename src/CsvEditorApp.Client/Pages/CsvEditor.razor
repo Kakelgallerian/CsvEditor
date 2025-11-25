@@ -1,10 +1,10 @@
 ﻿@page "/"
 @inject IState<DatasetState> DatasetState
+@inject IState<ImportState> ImportState
 @inject IDispatcher Dispatcher
 @using CsvEditorApp.Application.Features.DatasetFeature
 @using Fluxor
 @using Microsoft.AspNetCore.Components.Forms
-
 <PageTitle>CSV Editor</PageTitle>
 
 <div class="container-fluid py-4">
@@ -20,34 +20,39 @@
         <label for="csvInput" class="form-label">Import CSV</label>
         <InputFile id="csvInput" OnChange="HandleFileSelected" />
         <div class="mt-2">
-            <button class="btn btn-success" @onclick="StartUpload" disabled="@(!HasSelectedFile || DatasetState.Value.IsUploading)">
-                @if (DatasetState.Value.IsUploading)
+            <button class="btn btn-success" @onclick="StartUpload" disabled="@(!HasSelectedFile || ImportState.Value.IsUploading)">
+                @if (ImportState.Value.IsUploading)
                 {
-                    <span class="spinner-border spinner-border-sm me-2" role="status"></span>
-                    <p>Uploading...</p>
+                    <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                    <span>Uploading...</span>
                 }
                 else
                 {
                     <span class="bi bi-upload me-2" aria-hidden="true"></span>
-                    <p>Upload and Import</p>
+                    <span>Upload and Import</span>
                 }
             </button>
-            <button class="btn btn-outline-secondary ms-2" @onclick="ClearSelected" disabled="@(DatasetState.Value.IsUploading)">
+            <button class="btn btn-outline-secondary ms-2" @onclick="ClearSelected" disabled="@(ImportState.Value.IsUploading)">
                 Clear
             </button>
         </div>
 
-        @if (DatasetState.Value.IsUploading)
+        @if (ImportState.Value.IsUploading)
         {
             <div class="progress mt-2" style="height: 10px;">
-                <div class="progress-bar" role="progressbar" style="width:@(DatasetState.Value.UploadProgress)%;">
-                    @($"{Math.Round(DatasetState.Value.UploadProgress, 0)}%")
+                <div class="progress-bar" role="progressbar" style="width:@(ImportState.Value.UploadProgress)%;"
+                     aria-valuemin="0" aria-valuemax="100">
+                    @($"{Math.Round(ImportState.Value.UploadProgress, 0)}%")
                 </div>
             </div>
         }
-        else if (!string.IsNullOrEmpty(DatasetState.Value.UploadMessage))
+        else if (!string.IsNullOrEmpty(ImportState.Value.UploadMessage))
         {
-            <div class="alert alert-success mt-2" role="alert">@DatasetState.Value.UploadMessage</div>
+            <div class="alert alert-success mt-2" role="alert">@ImportState.Value.UploadMessage</div>
+        }
+        else if (!string.IsNullOrEmpty(ImportState.Value.ErrorMessage))
+        {
+            <div class="alert alert-danger mt-2" role="alert">@ImportState.Value.ErrorMessage</div>
         }
     </div>
 
@@ -75,25 +80,21 @@
     {
         <h3>Data Loaded</h3>
         <p>Available Datasets: @string.Join(", ", DatasetState.Value.AvailableDatasetIds)</p>
-
         @if (DatasetState.Value.CurrentDataset != null)
         {
             <h4>Active Dataset: @DatasetState.Value.ActiveDatasetId</h4>
             <p>Records Loaded: @DatasetState.Value.CurrentDataset.Records.Count</p>
         }
     }
-
     <button class="btn btn-primary mt-3" @onclick="LoadDatasetIds">
         Load Available Datasets
     </button>
-
 </div>
 
 @code {
     private EventHandler? _stateChangedHandler;
     private IBrowserFile? _selectedFile;
-    private byte[]? _selectedFileBytes;
-    private bool HasSelectedFile => _selectedFile != null && _selectedFileBytes != null;
+    private bool HasSelectedFile => _selectedFile != null;
 
     protected override void OnInitialized()
     {
@@ -101,8 +102,8 @@
         {
             _stateChangedHandler = (sender, args) => InvokeAsync(StateHasChanged);
             DatasetState.StateChanged += _stateChangedHandler;
+            ImportState.StateChanged += _stateChangedHandler;
         }
-
         Dispatcher.Dispatch(new LoadAvailableDatasetsAction());
     }
 
@@ -111,34 +112,9 @@
         if (_stateChangedHandler != null)
         {
             DatasetState.StateChanged -= _stateChangedHandler;
+            ImportState.StateChanged -= _stateChangedHandler;
             _stateChangedHandler = null;
         }
-    }
-
-    private async Task HandleFileSelected(InputFileChangeEventArgs e)
-    {
-        _selectedFile = e.File;
-
-        if (_selectedFile == null)
-        {
-            _selectedFileBytes = null;
-            return;
-        }
-
-        var maxAllowedBytes = 20 * 1024 * 1024; // 20 MB
-
-        using var stream = _selectedFile.OpenReadStream(maxAllowedBytes);
-        using var ms = new MemoryStream();
-
-        await stream.CopyToAsync(ms);
-
-        _selectedFileBytes = ms.ToArray();
-    }
-
-    private void ClearSelected()
-    {
-        _selectedFile = null;
-        _selectedFileBytes = null;
     }
 
     private void LoadDatasetIds()
@@ -146,13 +122,31 @@
         Dispatcher.Dispatch(new LoadAvailableDatasetsAction());
     }
 
-    private void StartUpload()
+    private async Task HandleFileSelected(InputFileChangeEventArgs e)
     {
-        if (!HasSelectedFile || _selectedFileBytes == null || _selectedFile == null)
+        _selectedFile = e.File;
+    }
+
+    private async Task StartUpload()
+    {
+        if (!HasSelectedFile || _selectedFile == null)
             return;
 
-        Dispatcher.Dispatch(new UploadDatasetAction(_selectedFileBytes, _selectedFile.Name));
-        // clear file selection to avoid re-uploading accidentally
+        var maxAllowedBytes = 50 * 1024 * 1024; // 50 MB threshold for client-side streaming
+        // create a cancellation token source per upload
+        var cts = new CancellationTokenSource();
+
+        // Open a stream and pass it directly to the action; ImportEffects will dispose it when done.
+        var stream = _selectedFile.OpenReadStream(maxAllowedBytes);
+
+        Dispatcher.Dispatch(new UploadDatasetAction(stream, _selectedFile.Name, cts.Token));
+
+        // Clear selection visually
         ClearSelected();
+    }
+
+    private void ClearSelected()
+    {
+        _selectedFile = null;
     }
 }
