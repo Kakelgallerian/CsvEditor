@@ -1,0 +1,155 @@
+﻿@page "/"
+@inject IState<DatasetState> DatasetState
+@inject IDispatcher Dispatcher
+@using CsvEditorApp.Application.Features.DatasetFeature
+@using Fluxor
+@using Microsoft.AspNetCore.Components.Forms
+
+<PageTitle>CSV Editor</PageTitle>
+
+<div class="container-fluid py-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h1 class="h3">
+            <span class="bi bi-table me-2" aria-hidden="true"></span>
+            CSV Editor
+        </h1>
+    </div>
+
+    <!-- Upload UI -->
+    <div class="mb-3">
+        <label for="csvInput" class="form-label">Import CSV</label>
+        <InputFile id="csvInput" OnChange="HandleFileSelected" />
+        <div class="mt-2">
+            <button class="btn btn-success" @onclick="StartUpload" disabled="@(!HasSelectedFile || DatasetState.Value.IsUploading)">
+                @if (DatasetState.Value.IsUploading)
+                {
+                    <span class="spinner-border spinner-border-sm me-2" role="status"></span>
+                    <p>Uploading...</p>
+                }
+                else
+                {
+                    <span class="bi bi-upload me-2" aria-hidden="true"></span>
+                    <p>Upload and Import</p>
+                }
+            </button>
+            <button class="btn btn-outline-secondary ms-2" @onclick="ClearSelected" disabled="@(DatasetState.Value.IsUploading)">
+                Clear
+            </button>
+        </div>
+
+        @if (DatasetState.Value.IsUploading)
+        {
+            <div class="progress mt-2" style="height: 10px;">
+                <div class="progress-bar" role="progressbar" style="width:@(DatasetState.Value.UploadProgress)%;">
+                    @($"{Math.Round(DatasetState.Value.UploadProgress, 0)}%")
+                </div>
+            </div>
+        }
+        else if (!string.IsNullOrEmpty(DatasetState.Value.UploadMessage))
+        {
+            <div class="alert alert-success mt-2" role="alert">@DatasetState.Value.UploadMessage</div>
+        }
+    </div>
+
+    @* --- existing dataset UI below (unchanged) --- *@
+    @if (DatasetState.Value.IsLoading)
+    {
+        <div class="alert alert-info" role="alert">
+            <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+            Loading data...
+        </div>
+    }
+    else if (!string.IsNullOrEmpty(DatasetState.Value.ErrorMessage))
+    {
+        <div class="alert alert-danger" role="alert">
+            <strong>Error:</strong> @DatasetState.Value.ErrorMessage
+        </div>
+    }
+    else if (DatasetState.Value.AvailableDatasetIds.Count == 0)
+    {
+        <div class="alert alert-warning" role="alert">
+            No datasets found in the local database. You may need to import data first.
+        </div>
+    }
+    else
+    {
+        <h3>Data Loaded</h3>
+        <p>Available Datasets: @string.Join(", ", DatasetState.Value.AvailableDatasetIds)</p>
+
+        @if (DatasetState.Value.CurrentDataset != null)
+        {
+            <h4>Active Dataset: @DatasetState.Value.ActiveDatasetId</h4>
+            <p>Records Loaded: @DatasetState.Value.CurrentDataset.Records.Count</p>
+        }
+    }
+
+    <button class="btn btn-primary mt-3" @onclick="LoadDatasetIds">
+        Load Available Datasets
+    </button>
+
+</div>
+
+@code {
+    private EventHandler? _stateChangedHandler;
+    private IBrowserFile? _selectedFile;
+    private byte[]? _selectedFileBytes;
+    private bool HasSelectedFile => _selectedFile != null && _selectedFileBytes != null;
+
+    protected override void OnInitialized()
+    {
+        if (_stateChangedHandler == null)
+        {
+            _stateChangedHandler = (sender, args) => InvokeAsync(StateHasChanged);
+            DatasetState.StateChanged += _stateChangedHandler;
+        }
+
+        Dispatcher.Dispatch(new LoadAvailableDatasetsAction());
+    }
+
+    public void Dispose()
+    {
+        if (_stateChangedHandler != null)
+        {
+            DatasetState.StateChanged -= _stateChangedHandler;
+            _stateChangedHandler = null;
+        }
+    }
+
+    private async Task HandleFileSelected(InputFileChangeEventArgs e)
+    {
+        _selectedFile = e.File;
+        if (_selectedFile == null)
+        {
+            _selectedFileBytes = null;
+            return;
+        }
+
+        // Limit: 20 MB default. Adjust as required.
+        var maxAllowedBytes = 20 * 1024 * 1024;
+        using var stream = _selectedFile.OpenReadStream(maxAllowedBytes);
+        using var ms = new MemoryStream();
+        await stream.CopyToAsync(ms);
+        _selectedFileBytes = ms.ToArray();
+    }
+
+    private void ClearSelected()
+    {
+        _selectedFile = null;
+        _selectedFileBytes = null;
+    }
+
+    private void LoadDatasetIds()
+    {
+        Dispatcher.Dispatch(new LoadAvailableDatasetsAction());
+    }
+
+    private void StartUpload()
+    {
+        if (!HasSelectedFile || _selectedFileBytes == null || _selectedFile == null)
+            return;
+
+        Dispatcher.Dispatch(new UploadDatasetAction(_selectedFileBytes, _selectedFile.Name));
+        // clear file selection to avoid re-uploading accidentally
+        ClearSelected();
+    }
+}
