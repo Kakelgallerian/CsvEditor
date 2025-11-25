@@ -95,12 +95,15 @@ namespace CsvEditorApp.Application.Effects
                 dispatcher.Dispatch(new UploadDatasetStartedAction());
 
                 using var ms = new MemoryStream(action.FileBytes);
+
                 var newDatasetId = await _repository.ImportDatasetAsync(action.FileName, ms);
 
                 dispatcher.Dispatch(new UploadDatasetSuccessAction("Upload complete."));
 
-                // Load and show the newly imported dataset
+                // Refresh dataset list
                 dispatcher.Dispatch(new LoadAvailableDatasetsAction());
+
+                // Auto-load the new dataset
                 dispatcher.Dispatch(new LoadDatasetAction(newDatasetId));
             }
             catch (Exception ex)
