@@ -5,7 +5,9 @@ namespace CsvEditorApp.Application.Effects
     using Fluxor;
     using Microsoft.Extensions.Logging;
     using System;
+    using System.Collections.Generic;
     using System.Linq;
+    using System.Text.Json;
     using System.Threading.Tasks;
 
     public class DatasetEffects
@@ -61,19 +63,25 @@ namespace CsvEditorApp.Application.Effects
         {
             try
             {
-                var datasetId = _state.Value.ActiveDatasetId;
-                if (string.IsNullOrEmpty(datasetId))
+                var dataset = _state.Value.CurrentDataset;
+                if (dataset == null)
                 {
                     dispatcher.Dispatch(new DatasetErrorAction("Cannot update record: No active dataset."));
                     return;
                 }
-                var updatedDataset = await _repository.UpdateRecordAndReturnNewDatasetAsync(datasetId, action.RecordId, action.NewJsonData);
-                if (updatedDataset == null)
+
+                var updatedRecord = dataset.UpdateRecordContent(action.RecordId, action.NewJsonData);
+                if (updatedRecord == null)
                 {
-                    dispatcher.Dispatch(new DatasetErrorAction("Failed to update record: updated dataset not returned by repository."));
+                    // No change or record not found; no-op
                     return;
                 }
-                dispatcher.Dispatch(new DatasetUpdatedAction(updatedDataset));
+
+                // Persist only the updated record
+                await _repository.SaveRecordAsync(updatedRecord);
+
+                // Dispatch an action that updates the in-memory state with the single updated record
+                dispatcher.Dispatch(new UpdateRecordInStateSuccessAction(updatedRecord));
             }
             catch (Exception ex)
             {
@@ -82,6 +90,59 @@ namespace CsvEditorApp.Application.Effects
             }
         }
 
-        // Note: upload handling moved to ImportEffects (separation of concerns)
+        [EffectMethod]
+        public async Task HandleAddNewRecordAction(AddNewRecordAction action, IDispatcher dispatcher)
+        {
+            try
+            {
+                var dataset = _state.Value.CurrentDataset;
+                if (dataset == null)
+                {
+                    dispatcher.Dispatch(new DatasetErrorAction("Cannot add record: No active dataset."));
+                    return;
+                }
+
+                // Create a new record with a new ID and empty data based on existing headers
+                var recordId = Guid.NewGuid().ToString();
+                var jsonData = "{}";
+
+                var firstRecord = dataset.Records.FirstOrDefault();
+                if (firstRecord != null)
+                {
+                    var headers = JsonSerializer.Deserialize<Dictionary<string, object?>>(firstRecord.JsonData);
+                    if (headers != null)
+                    {
+                        var newDict = headers.Keys.ToDictionary(k => k, k => (object?)string.Empty);
+                        jsonData = JsonSerializer.Serialize(newDict);
+                    }
+                }
+
+                var newRecord = new CsvEditorApp.Domain.Entities.LocalRecord(dataset.Id, recordId, jsonData, true, DateTime.UtcNow);
+                await _repository.SaveRecordAsync(newRecord); // SaveRecordAsync performs an upsert
+                dispatcher.Dispatch(new AddNewRecordSuccessAction(newRecord));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to add new record.");
+                dispatcher.Dispatch(new DatasetErrorAction($"Failed to add record: {ex.Message}"));
+            }
+        }
+
+        [EffectMethod]
+        public async Task HandleDeleteRecordAction(DeleteRecordAction action, IDispatcher dispatcher)
+        {
+            try
+            {
+                await _repository.DeleteRecordAsync(action.Record);
+                dispatcher.Dispatch(new DeleteRecordSuccessAction(action.Record.RecordId));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to delete record {RecordId}.", action.Record.RecordId);
+                dispatcher.Dispatch(new DatasetErrorAction($"Failed to delete record: {ex.Message}"));
+            }
+        }
+
+        // Note: upload handling moved to ImportEffects for separation of concerns.
     }
 }

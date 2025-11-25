@@ -31,6 +31,12 @@
             await _localDbService.SaveRecordAsync(record);
         }
 
+        public async Task DeleteRecordAsync(Domain.Entities.LocalRecord record)
+        {
+            await _localDbService.InitializeAsync();
+            await _localDbService.DeleteRecordAsync(record);
+        }
+
         public async Task<IEnumerable<string>> GetAllAvailableDatasetIdsAsync()
         {
             await _localDbService.InitializeAsync();

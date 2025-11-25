@@ -12,7 +12,7 @@
         public string? ErrorMessage { get; init; }
     }
 
-    // kept action records relevant to dataset loading/editing here (import actions moved to ImportActions.cs)
+    // Actions
     public record LoadAvailableDatasetsAction;
     public record LoadAvailableDatasetsSuccessAction(IReadOnlyList<string> DatasetIds);
     public record LoadDatasetAction(string DatasetId);
@@ -21,4 +21,14 @@
     public record SaveRecordAction(CsvEditorApp.Domain.Entities.LocalRecord Record);
     public record DatasetUpdatedAction(Dataset UpdatedDataset);
     public record DatasetErrorAction(string ErrorMessage);
+
+    // Efficient in-memory single-record update action
+    public record UpdateRecordInStateSuccessAction(CsvEditorApp.Domain.Entities.LocalRecord UpdatedRecord);
+
+    // Add / Delete actions
+    public record AddNewRecordAction;
+    public record AddNewRecordSuccessAction(CsvEditorApp.Domain.Entities.LocalRecord NewRecord);
+
+    public record DeleteRecordAction(CsvEditorApp.Domain.Entities.LocalRecord Record);
+    public record DeleteRecordSuccessAction(string DeletedRecordId);
 }

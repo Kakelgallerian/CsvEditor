@@ -5,6 +5,7 @@
 @using CsvEditorApp.Application.Features.DatasetFeature
 @using Fluxor
 @using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.Components.Web
 <PageTitle>CSV Editor</PageTitle>
 
 <div class="container-fluid py-4">
@@ -15,77 +16,31 @@
         </h1>
     </div>
 
-    <!-- Upload UI -->
-    <div class="mb-3">
-        <label for="csvInput" class="form-label">Import CSV</label>
-        <InputFile id="csvInput" OnChange="HandleFileSelected" />
-        <div class="mt-2">
-            <button class="btn btn-success" @onclick="StartUpload" disabled="@(!HasSelectedFile || ImportState.Value.IsUploading)">
-                @if (ImportState.Value.IsUploading)
-                {
-                    <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
-                    <span>Uploading...</span>
-                }
-                else
-                {
-                    <span class="bi bi-upload me-2" aria-hidden="true"></span>
-                    <span>Upload and Import</span>
-                }
-            </button>
-            <button class="btn btn-outline-secondary ms-2" @onclick="ClearSelected" disabled="@(ImportState.Value.IsUploading)">
-                Clear
-            </button>
-        </div>
+    <!-- Replace upload UI with component -->
+    <CsvUploader />
 
-        @if (ImportState.Value.IsUploading)
+    <!-- Dataset selection -->
+    <div class="mb-3">
+        <h3>Select Dataset</h3>
+        @if (DatasetState.Value.AvailableDatasetIds != null && DatasetState.Value.AvailableDatasetIds.Count > 0)
         {
-            <div class="progress mt-2" style="height: 10px;">
-                <div class="progress-bar" role="progressbar" style="width:@(ImportState.Value.UploadProgress)%;"
-                     aria-valuemin="0" aria-valuemax="100">
-                    @($"{Math.Round(ImportState.Value.UploadProgress, 0)}%")
-                </div>
-            </div>
+            <select class="form-select w-50" @onchange="OnDatasetSelected" value="@DatasetState.Value.ActiveDatasetId">
+                <option value="">-- Select dataset --</option>
+                @foreach (var id in DatasetState.Value.AvailableDatasetIds)
+                {
+                    <option value="@id">@id</option>
+                }
+            </select>
         }
-        else if (!string.IsNullOrEmpty(ImportState.Value.UploadMessage))
+        else
         {
-            <div class="alert alert-success mt-2" role="alert">@ImportState.Value.UploadMessage</div>
-        }
-        else if (!string.IsNullOrEmpty(ImportState.Value.ErrorMessage))
-        {
-            <div class="alert alert-danger mt-2" role="alert">@ImportState.Value.ErrorMessage</div>
+            <div class="alert alert-warning">No datasets available. Import a CSV to create one.</div>
         }
     </div>
 
-    @* --- existing dataset UI below (unchanged) --- *@
-    @if (DatasetState.Value.IsLoading)
-    {
-        <div class="alert alert-info" role="alert">
-            <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
-            Loading data...
-        </div>
-    }
-    else if (!string.IsNullOrEmpty(DatasetState.Value.ErrorMessage))
-    {
-        <div class="alert alert-danger" role="alert">
-            <strong>Error:</strong> @DatasetState.Value.ErrorMessage
-        </div>
-    }
-    else if (DatasetState.Value.AvailableDatasetIds.Count == 0)
-    {
-        <div class="alert alert-warning" role="alert">
-            No datasets found in the local database. You may need to import data first.
-        </div>
-    }
-    else
-    {
-        <h3>Data Loaded</h3>
-        <p>Available Datasets: @string.Join(", ", DatasetState.Value.AvailableDatasetIds)</p>
-        @if (DatasetState.Value.CurrentDataset != null)
-        {
-            <h4>Active Dataset: @DatasetState.Value.ActiveDatasetId</h4>
-            <p>Records Loaded: @DatasetState.Value.CurrentDataset.Records.Count</p>
-        }
-    }
+    <!-- Data grid (separated component) -->
+    <DataGrid />
+
     <button class="btn btn-primary mt-3" @onclick="LoadDatasetIds">
         Load Available Datasets
     </button>
@@ -93,8 +48,6 @@
 
 @code {
     private EventHandler? _stateChangedHandler;
-    private IBrowserFile? _selectedFile;
-    private bool HasSelectedFile => _selectedFile != null;
 
     protected override void OnInitialized()
     {
@@ -122,31 +75,12 @@
         Dispatcher.Dispatch(new LoadAvailableDatasetsAction());
     }
 
-    private async Task HandleFileSelected(InputFileChangeEventArgs e)
+    private void OnDatasetSelected(ChangeEventArgs e)
     {
-        _selectedFile = e.File;
-    }
-
-    private async Task StartUpload()
-    {
-        if (!HasSelectedFile || _selectedFile == null)
-            return;
-
-        var maxAllowedBytes = 50 * 1024 * 1024; // 50 MB threshold for client-side streaming
-        // create a cancellation token source per upload
-        var cts = new CancellationTokenSource();
-
-        // Open a stream and pass it directly to the action; ImportEffects will dispose it when done.
-        var stream = _selectedFile.OpenReadStream(maxAllowedBytes);
-
-        Dispatcher.Dispatch(new UploadDatasetAction(stream, _selectedFile.Name, cts.Token));
-
-        // Clear selection visually
-        ClearSelected();
-    }
-
-    private void ClearSelected()
-    {
-        _selectedFile = null;
+        var selected = e.Value?.ToString();
+        if (!string.IsNullOrEmpty(selected))
+        {
+            Dispatcher.Dispatch(new LoadDatasetAction(selected));
+        }
     }
 }

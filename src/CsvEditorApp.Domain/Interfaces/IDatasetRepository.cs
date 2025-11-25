@@ -25,8 +25,18 @@ namespace CsvEditorApp.Domain.Interfaces
         Task SaveRecordAsync(LocalRecord record);
 
         /// <summary>
-        /// Retrieves the metadata (headers, ID) for all datasets available to the user.
+        /// Asynchronously deletes the specified local record from the data store.
         /// </summary>
+        /// <param name="record">The local record to delete. Cannot be null.</param>
+        /// <returns>A task that represents the asynchronous delete operation.</returns>
+        Task DeleteRecordAsync(LocalRecord record);
+
+        /// <summary>
+        /// Asynchronously retrieves the identifiers of all datasets that are currently available.
+        /// </summary>
+        /// <returns>A task that represents the asynchronous operation. The task result contains a collection of strings, each
+        /// representing the identifier of an available dataset. The collection will be empty if no datasets are
+        /// available.</returns>
         Task<IEnumerable<string>> GetAllAvailableDatasetIdsAsync();
 
         /// <summary>

@@ -28,6 +28,13 @@ namespace CsvEditorApp.Domain.Interfaces
         Task SaveRecordAsync(LocalRecord record);
 
         /// <summary>
+        /// Asynchronously deletes the specified local record from the data store.
+        /// </summary>
+        /// <param name="record">The local record to delete. Cannot be null.</param>
+        /// <returns>A task that represents the asynchronous delete operation.</returns>
+        Task DeleteRecordAsync(LocalRecord record);
+
+        /// <summary>
         /// Retrieves a list of all distinct dataset IDs stored locally.
         /// </summary>
         Task<IEnumerable<string>> GetDistinctDatasetIdsAsync();

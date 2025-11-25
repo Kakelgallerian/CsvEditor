@@ -1,0 +1,78 @@
+﻿@using CsvEditorApp.Application.Features.DatasetFeature
+@using Microsoft.AspNetCore.Components.Forms
+@inject IState<ImportState> ImportState
+@inject IDispatcher Dispatcher
+
+<div class="mb-3">
+    <label for="csvInput" class="form-label">Import CSV</label>
+    <InputFile id="csvInput" OnChange="HandleFileSelected" />
+    <div class="mt-2">
+        <button class="btn btn-success" @onclick="StartUpload" disabled="@(!HasSelectedFile || ImportState.Value.IsUploading)">
+            @if (ImportState.Value.IsUploading)
+            {
+                <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                <span>Uploading...</span>
+            }
+            else
+            {
+                <span class="bi bi-upload me-2" aria-hidden="true"></span>
+                <span>Upload and Import</span>
+            }
+        </button>
+        <button class="btn btn-outline-secondary ms-2" @onclick="ClearSelected" disabled="@(ImportState.Value.IsUploading)">
+            Clear
+        </button>
+    </div>
+
+    @if (ImportState.Value.IsUploading)
+    {
+        <div class="progress mt-2" style="height: 10px;">
+            <div class="progress-bar" role="progressbar" style="width:@(ImportState.Value.UploadProgress)%;"
+                 aria-valuemin="0" aria-valuemax="100">
+                @($"{Math.Round(ImportState.Value.UploadProgress, 0)}%")
+            </div>
+        </div>
+    }
+    else if (!string.IsNullOrEmpty(ImportState.Value.UploadMessage))
+    {
+        <div class="alert alert-success mt-2" role="alert">@ImportState.Value.UploadMessage</div>
+    }
+    else if (!string.IsNullOrEmpty(ImportState.Value.ErrorMessage))
+    {
+        <div class="alert alert-danger mt-2" role="alert">@ImportState.Value.ErrorMessage</div>
+    }
+</div>
+
+@code {
+    private IBrowserFile? _selectedFile;
+    private bool HasSelectedFile => _selectedFile != null;
+
+    private async Task HandleFileSelected(InputFileChangeEventArgs e)
+    {
+        _selectedFile = e.File;
+        // This is the critical fix: explicitly notify Blazor to re-render the component
+        // so the disabled state of the button is re-evaluated.
+        StateHasChanged();
+    }
+
+    private async Task StartUpload()
+    {
+        if (!HasSelectedFile || _selectedFile == null)
+            return;
+
+        var maxAllowedBytes = 50 * 1024 * 1024; // 50 MB threshold for client-side streaming
+        var cts = new CancellationTokenSource();
+
+        var stream = _selectedFile.OpenReadStream(maxAllowedBytes);
+
+        Dispatcher.Dispatch(new UploadDatasetAction(stream, _selectedFile.Name, cts.Token));
+
+        // Clear selection visually
+        ClearSelected();
+    }
+
+    private void ClearSelected()
+    {
+        _selectedFile = null;
+    }
+}

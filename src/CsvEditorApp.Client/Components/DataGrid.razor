@@ -1,0 +1,194 @@
+@using CsvEditorApp.Application.Features.DatasetFeature
+@using System.Text.Json
+@inject IState<DatasetState> DatasetState
+@inject IDispatcher Dispatcher
+@inject Microsoft.Extensions.Logging.ILogger<DataGrid> Logger
+@inject IJSRuntime JSRuntime
+
+<div>
+    @if (DatasetState.Value.IsLoading)
+    {
+        <div class="alert alert-info" role="alert">
+            <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+            Loading data...
+        </div>
+    }
+    else if (!string.IsNullOrEmpty(DatasetState.Value.ErrorMessage))
+    {
+        <div class="alert alert-danger" role="alert">
+            <strong>Error:</strong> @DatasetState.Value.ErrorMessage
+        </div>
+    }
+    else
+    {
+        <h3>Data Loaded</h3>
+        <p>Available Datasets: @string.Join(", ", DatasetState.Value.AvailableDatasetIds)</p>
+
+        @if (DatasetState.Value.CurrentDataset != null)
+        {
+            var dataset = DatasetState.Value.CurrentDataset;
+            <h4>Active Dataset: @DatasetState.Value.ActiveDatasetId</h4>
+            <p>Records Loaded: @dataset.Records.Count</p>
+            
+            <button class="btn btn-info mb-2" @onclick="AddNewRow" disabled="@(DatasetState.Value.CurrentDataset == null || dataset.Records.Count == 0)">
+                <span class="bi bi-plus-circle me-2" aria-hidden="true"></span>
+                    Add New Row
+            </button>
+
+            @if (dataset.Records.Count == 0)
+            {
+                <div class="alert alert-secondary">No records in this dataset.</div>
+            }
+            else
+            {
+                Dictionary<string, object?>? headersDict = null;
+                try
+                {
+                    var first = dataset.Records.FirstOrDefault();
+                    if (first != null)
+                    {
+                        headersDict = JsonSerializer.Deserialize<Dictionary<string, object?>>(first.JsonData, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                    }
+                }
+                catch
+                {
+                    headersDict = null;
+                }
+
+                if (headersDict == null || headersDict.Count == 0)
+                {
+                    <div class="alert alert-warning">Unable to derive headers from first record.</div>
+                }
+                else
+                {
+                    <table class="table table-bordered">
+                        <thead>
+                            <tr>
+                                @foreach (var key in headersDict.Keys)
+                                {
+                                    <th>@key</th>
+                                }
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var record in dataset.Records)
+                            {
+                                Dictionary<string, object?>? rowDict = null;
+                                try
+                                {
+                                    rowDict = JsonSerializer.Deserialize<Dictionary<string, object?>>(record.JsonData, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                                }
+                                catch
+                                {
+                                    rowDict = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+                                }
+
+                                <tr>
+                                    @foreach (var headerKey in headersDict.Keys)
+                                    {
+                                        var displayVal = rowDict != null && rowDict.TryGetValue(headerKey, out var v) ? v : null;
+                                        var displayText = displayVal?.ToString() ?? string.Empty;
+                                        <td @onclick="() => OnCellClick(record, headerKey)">
+                                            @if (IsEditingCell(record.RecordId, headerKey))
+                                            {
+                                                <input type="text"
+                                                       class="form-control"
+                                                       value="@_editedValue"
+                                                       @oninput="(ChangeEventArgs e) => _editedValue = e.Value?.ToString() ?? string.Empty"
+                                                       @onblur="async () => await CommitEdit(record, headerKey)"
+                                                       @onkeydown="@(async (KeyboardEventArgs e) => { if (e.Key == "Enter") await CommitEdit(record, headerKey); })" />
+                                            }
+                                            else
+                                            {
+                                                @displayText
+                                            }
+                                        </td>
+                                    }
+
+                                    <td>
+                                        <button class="btn btn-danger btn-sm" @onclick="async () => await DeleteRow(record)">
+                                            <span class="bi bi-trash" aria-hidden="true"></span>
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            }
+        }
+    }
+</div>
+
+@code {
+    private string? _editingRecordId;
+    private string? _editingKey;
+    private string _editedValue = string.Empty;
+
+    private void OnCellClick(CsvEditorApp.Domain.Entities.LocalRecord record, string headerKey)
+    {
+        _editingRecordId = record.RecordId;
+        _editingKey = headerKey;
+
+        try
+        {
+            var dict = JsonSerializer.Deserialize<Dictionary<string, object?>>(record.JsonData, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            if (dict != null && dict.TryGetValue(headerKey, out var v))
+            {
+                _editedValue = v?.ToString() ?? string.Empty;
+            }
+            else
+            {
+                _editedValue = string.Empty;
+            }
+        }
+        catch
+        {
+            _editedValue = string.Empty;
+        }
+    }
+
+    private bool IsEditingCell(string recordId, string key)
+    {
+        return _editingRecordId == recordId && _editingKey == key;
+    }
+
+    private async Task CommitEdit(CsvEditorApp.Domain.Entities.LocalRecord record, string headerKey)
+    {
+        try
+        {
+            var dict = JsonSerializer.Deserialize<Dictionary<string, object?>>(record.JsonData, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+            dict[headerKey] = _editedValue;
+
+            var newJson = JsonSerializer.Serialize(dict);
+            Dispatcher.Dispatch(new UpdateRecordContentAction(record.RecordId, newJson));
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to commit cell edit.");
+            Dispatcher.Dispatch(new DatasetErrorAction($"Failed to save change: {ex.Message}"));
+        }
+        finally
+        {
+            _editingRecordId = null;
+            _editingKey = null;
+            _editedValue = string.Empty;
+        }
+    }
+
+    private void AddNewRow()
+    {
+        Dispatcher.Dispatch(new AddNewRecordAction());
+    }
+
+    private async Task DeleteRow(CsvEditorApp.Domain.Entities.LocalRecord record)
+    {
+        // Add confirmation prompt for destructive action
+        bool confirmed = await JSRuntime.InvokeAsync<bool>("confirm", "Are you sure you want to delete this record? This cannot be undone.");
+        if (confirmed)
+        {
+            Dispatcher.Dispatch(new DeleteRecordAction(record));
+        }
+    }
+}
